@@ -18,6 +18,57 @@ odin run . -o:speed
 The speed optimization flag is required for the 7,000-bird simulation; an
 unoptimized development build is substantially slower.
 
+## Build
+
+Install Odin and ensure `odin` is available on your `PATH`. The project uses
+the raylib package bundled with Odin and does not require separate assets.
+
+Odin cannot currently link Windows or Linux executables from macOS, so build
+those packages on their native platform or use the release workflow.
+
+### macOS
+
+Build for the current Mac architecture:
+
+```sh
+odin build . -o:speed -out:GenerativeStudies
+./GenerativeStudies
+```
+
+To create one universal binary for Apple Silicon and Intel Macs:
+
+```sh
+odin build . -o:speed -target:darwin_arm64 -out:GenerativeStudies-arm64
+odin build . -o:speed -target:darwin_amd64 -out:GenerativeStudies-x86_64
+lipo -create GenerativeStudies-arm64 GenerativeStudies-x86_64 \
+  -output GenerativeStudies
+```
+
+### Windows
+
+From PowerShell or Command Prompt on a Windows x86-64 machine:
+
+```powershell
+odin build . -o:speed -out:GenerativeStudies.exe
+.\GenerativeStudies.exe
+```
+
+### Linux
+
+Install the X11 and OpenGL development libraries on Ubuntu or Debian:
+
+```sh
+sudo apt-get update
+sudo apt-get install --yes xorg-dev libgl1-mesa-dev
+```
+
+Then build and run the x86-64 executable:
+
+```sh
+odin build . -o:speed -out:GenerativeStudies
+./GenerativeStudies
+```
+
 ## Releases
 
 Pushing a version tag builds native packages for Windows x86-64, Linux x86-64,
