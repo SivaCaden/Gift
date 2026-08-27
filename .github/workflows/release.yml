@@ -1,0 +1,107 @@
+name: Release builds
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.artifact }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: GenerativeStudies-linux-x86_64
+          - os: windows-latest
+            artifact: GenerativeStudies-windows-x86_64
+          - os: macos-latest
+            artifact: GenerativeStudies-macos-universal
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Odin
+        uses: laytan/setup-odin@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Linux graphics libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes xorg-dev libgl1-mesa-dev
+
+      - name: Build and package Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p package
+          odin build . -o:speed -out:package/GenerativeStudies
+          cp README.md LICENSE package/
+          chmod +x package/GenerativeStudies
+          (cd package && zip -r "../${{ matrix.artifact }}.zip" .)
+
+      - name: Build and package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path package
+          odin build . -o:speed -out:package/GenerativeStudies.exe
+          Copy-Item README.md, LICENSE -Destination package
+          Compress-Archive -Path package/* -DestinationPath "${{ matrix.artifact }}.zip"
+
+      - name: Build and package universal macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p package
+          odin build . -o:speed -target:darwin_arm64 -out:GenerativeStudies-arm64
+          odin build . -o:speed -target:darwin_amd64 -out:GenerativeStudies-x86_64
+          lipo -create GenerativeStudies-arm64 GenerativeStudies-x86_64 -output package/GenerativeStudies
+          cp README.md LICENSE package/
+          chmod +x package/GenerativeStudies
+          (cd package && COPYFILE_DISABLE=1 zip -r "../${{ matrix.artifact }}.zip" .)
+
+      - name: Upload packaged build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged builds
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate checksums
+        working-directory: artifacts
+        run: sha256sum *.zip > SHA256SUMS.txt
+
+      - name: Create or update release
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./* --clobber
+          else
+            gh release create "$TAG" ./* --generate-notes --title "Generative Studies $TAG"
+          fi
