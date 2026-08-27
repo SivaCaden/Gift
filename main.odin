@@ -98,6 +98,32 @@ current_attractor := Attractor.LORENZ
 chaos_paused: bool
 chaos_seed: u32 = 100
 
+canvas_scale: f32 = 1
+canvas_offset: rl.Vector2
+
+update_canvas_layout :: proc() {
+	window_width := f32(rl.GetScreenWidth())
+	window_height := f32(rl.GetScreenHeight())
+	canvas_scale = min(window_width / f32(WIDTH), window_height / f32(HEIGHT))
+	canvas_offset = {
+		(window_width - f32(WIDTH) * canvas_scale) * 0.5,
+		(window_height - f32(HEIGHT) * canvas_scale) * 0.5,
+	}
+}
+
+canvas_mouse_position :: proc() -> rl.Vector2 {
+	mouse := rl.GetMousePosition()
+	return {
+		(mouse.x - canvas_offset.x) / canvas_scale,
+		(mouse.y - canvas_offset.y) / canvas_scale,
+	}
+}
+
+canvas_mouse_delta :: proc() -> rl.Vector2 {
+	delta := rl.GetMouseDelta()
+	return {delta.x / canvas_scale, delta.y / canvas_scale}
+}
+
 clamp01 :: proc(value: f32) -> f32 {
 	return min(max(value, 0), 1)
 }
@@ -331,7 +357,7 @@ draw_life_footer :: proc(step_interval: f32) {
 }
 
 edit_with_mouse :: proc() {
-	mouse := rl.GetMousePosition()
+	mouse := canvas_mouse_position()
 	x := int((mouse.x - GRID_X) / CELL_SIZE)
 	y := int((mouse.y - GRID_Y) / CELL_SIZE)
 	if x < 0 || x >= GRID_W || y < 0 || y >= GRID_H {
@@ -365,7 +391,7 @@ home_button :: proc() -> rl.Rectangle {
 }
 
 draw_home_card :: proc(rect: rl.Rectangle, accent: rl.Color, number, title, description: cstring, time: f32, study: Screen) {
-	hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	hovered := rl.CheckCollisionPointRec(canvas_mouse_position(), rect)
 	lift: f32
 	if hovered {
 		lift = 6
@@ -444,7 +470,7 @@ draw_home :: proc(time: f32) {
 
 draw_home_button :: proc() {
 	rect := home_button()
-	hovered := rl.CheckCollisionPointRec(rl.GetMousePosition(), rect)
+	hovered := rl.CheckCollisionPointRec(canvas_mouse_position(), rect)
 	color := rl.Color{250, 249, 245, 235}
 	if hovered {
 		color = {230, 229, 223, 250}
@@ -589,7 +615,7 @@ update_boids :: proc(dt: f32) {
 
 update_orbit_camera :: proc(dt: f32) -> rl.Camera3D {
 	if rl.IsMouseButtonDown(.LEFT) {
-		delta := rl.GetMouseDelta()
+		delta := canvas_mouse_delta()
 		camera_yaw -= delta.x * 0.006
 		camera_pitch = min(max(camera_pitch + delta.y * 0.006, -1.15), 1.15)
 	} else {
@@ -833,10 +859,14 @@ update_life :: proc(dt: f32, paused: ^bool, step_interval, step_timer: ^f32) {
 }
 
 main :: proc() {
-	rl.SetConfigFlags({.MSAA_4X_HINT, .VSYNC_HINT})
+	rl.SetConfigFlags({.MSAA_4X_HINT, .VSYNC_HINT, .WINDOW_RESIZABLE})
 	rl.InitWindow(WIDTH, HEIGHT, "Generative Studies")
 	defer rl.CloseWindow()
+	rl.SetWindowMinSize(WIDTH / 2, HEIGHT / 2)
 	rl.SetTargetFPS(60)
+	canvas := rl.LoadRenderTexture(WIDTH, HEIGHT)
+	defer rl.UnloadRenderTexture(canvas)
+	rl.SetTextureFilter(canvas.texture, .BILINEAR)
 
 	seed_garden()
 	init_boids()
@@ -850,7 +880,8 @@ main :: proc() {
 	for !rl.WindowShouldClose() {
 		dt := min(rl.GetFrameTime(), 0.05)
 		time += dt
-		mouse := rl.GetMousePosition()
+		update_canvas_layout()
+		mouse := canvas_mouse_position()
 		home_requested := rl.IsKeyPressed(.H) || (rl.CheckCollisionPointRec(mouse, home_button()) && rl.IsMouseButtonPressed(.LEFT))
 		if screen != .HOME && home_requested {
 			screen = .HOME
@@ -901,7 +932,7 @@ main :: proc() {
 			}
 		}
 
-		rl.BeginDrawing()
+		rl.BeginTextureMode(canvas)
 		switch screen {
 		case .HOME:
 			draw_home(time)
@@ -918,6 +949,18 @@ main :: proc() {
 			camera := update_orbit_camera(dt)
 			draw_chaos(camera)
 		}
+		rl.EndTextureMode()
+
+		rl.BeginDrawing()
+		rl.ClearBackground({28, 28, 26, 255})
+		source := rl.Rectangle{0, 0, WIDTH, -HEIGHT}
+		destination := rl.Rectangle{
+			canvas_offset.x,
+			canvas_offset.y,
+			f32(WIDTH) * canvas_scale,
+			f32(HEIGHT) * canvas_scale,
+		}
+		rl.DrawTexturePro(canvas.texture, source, destination, {}, 0, rl.WHITE)
 		rl.EndDrawing()
 	}
 }
